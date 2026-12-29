@@ -1,0 +1,1278 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智慧手勢控制簡報系統 — 即時網頁控制台</title>
+  <style>
+    :root {
+      --surface-canvas: #f5f7fa;
+      --surface-panel: #ffffff;
+      --surface-subtle: #eef2f7;
+      --border-hairline: #dce2ec;
+      --border-strong: #c5d0df;
+      --ink-primary: #132030;
+      --ink-secondary: #425368;
+      --ink-muted: #66788e;
+
+      --state-locked: #c63a32;
+      --state-locked-bg: #fdf1f0;
+      --state-locked-border: #efc6c3;
+
+      --state-swipe: #127a5a;
+      --state-swipe-bg: #edf8f3;
+      --state-swipe-border: #b6e2d1;
+
+      --state-pointer: #1e56c5;
+      --state-pointer-bg: #eef4fe;
+      --state-pointer-border: #bfd4fa;
+
+      --radius-panel: 12px;
+      --radius-sm: 8px;
+      --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--surface-canvas);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app-shell {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 20px 24px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.3rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--ink-primary);
+    }
+
+    .brand p {
+      margin: 0;
+      font-size: 0.875rem;
+      color: var(--ink-muted);
+    }
+
+    .topbar-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .conn-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--surface-panel);
+      border: 1px solid var(--border-hairline);
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .conn-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #9aa8b8;
+      flex-shrink: 0;
+    }
+
+    .conn-pill[data-status="ok"] .conn-dot {
+      background: var(--state-swipe);
+    }
+
+    .conn-pill[data-status="error"] .conn-dot {
+      background: var(--state-locked);
+    }
+
+    .control-select,
+    .control-btn {
+      font-family: inherit;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--ink-primary);
+      background: var(--surface-panel);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 6px 11px;
+      cursor: pointer;
+    }
+
+    .control-btn:hover,
+    .control-select:hover {
+      background: var(--surface-subtle);
+    }
+
+    .control-btn:focus-visible,
+    .control-select:focus-visible {
+      outline: 2px solid var(--state-pointer);
+      outline-offset: 2px;
+    }
+
+    /* Main Asymmetric Stage */
+    .console-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+
+    .panel {
+      background: var(--surface-panel);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-panel);
+      overflow: hidden;
+    }
+
+    /* Mode Signal Banner */
+    .mode-banner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border-hairline);
+      transition: background-color 180ms ease, border-color 180ms ease;
+    }
+
+    .mode-banner[data-mode="LOCKED"] {
+      background: var(--state-locked-bg);
+      border-bottom-color: var(--state-locked-border);
+    }
+
+    .mode-banner[data-mode="SWIPE"] {
+      background: var(--state-swipe-bg);
+      border-bottom-color: var(--state-swipe-border);
+    }
+
+    .mode-banner[data-mode="POINTER"] {
+      background: var(--state-pointer-bg);
+      border-bottom-color: var(--state-pointer-border);
+    }
+
+    .mode-identity {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .signal-lamp {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      position: relative;
+      background: var(--state-locked);
+      box-shadow: 0 0 0 4px rgba(198, 58, 50, 0.18);
+    }
+
+    .mode-banner[data-mode="SWIPE"] .signal-lamp {
+      background: var(--state-swipe);
+      box-shadow: 0 0 0 4px rgba(18, 122, 90, 0.2);
+    }
+
+    .mode-banner[data-mode="POINTER"] .signal-lamp {
+      background: var(--state-pointer);
+      box-shadow: 0 0 0 4px rgba(30, 86, 197, 0.2);
+    }
+
+    .mode-title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--ink-primary);
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .mode-code {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(19, 32, 48, 0.08);
+    }
+
+    .mode-subtitle {
+      font-size: 0.86rem;
+      color: var(--ink-secondary);
+      margin-top: 2px;
+    }
+
+    /* SafetyGate 3-frame lock indicator */
+    .gate-box {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 5px;
+    }
+
+    .gate-label {
+      font-size: 0.78rem;
+      color: var(--ink-secondary);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .gate-dots {
+      display: flex;
+      gap: 6px;
+    }
+
+    .gate-dot {
+      width: 22px;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(19, 32, 48, 0.14);
+      transition: background-color 140ms ease;
+    }
+
+    .mode-banner[data-mode="LOCKED"] .gate-dot.active {
+      background: var(--state-locked);
+    }
+
+    .mode-banner[data-mode="SWIPE"] .gate-dot.active {
+      background: var(--state-swipe);
+    }
+
+    .mode-banner[data-mode="POINTER"] .gate-dot.active {
+      background: var(--state-pointer);
+    }
+
+    /* Video Viewport */
+    .viewport-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #101926;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .viewport-stream {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: none;
+    }
+
+    .viewport-stream.visible {
+      display: block;
+    }
+
+    .viewport-fallback {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      color: #d7e2f0;
+      position: relative;
+    }
+
+    .viewport-fallback.hidden {
+      display: none;
+    }
+
+    .viewport-hud-top {
+      position: absolute;
+      top: 12px;
+      left: 14px;
+      right: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      gap: 8px;
+    }
+
+    .hud-tag {
+      background: rgba(16, 25, 38, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #f1f5fa;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 6px;
+      backdrop-filter: blur(4px);
+    }
+
+    .hand-svg {
+      width: min(320px, 68%);
+      height: auto;
+      max-height: 76%;
+    }
+
+    .fallback-caption {
+      margin-top: 8px;
+      font-size: 0.85rem;
+      color: #a9bad0;
+      text-align: center;
+    }
+
+    /* Bottom Telemetry Strip */
+    .metrics-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border-top: 1px solid var(--border-hairline);
+      background: var(--surface-panel);
+    }
+
+    .metric-cell {
+      padding: 12px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .metric-cell + .metric-cell {
+      border-left: 1px solid var(--border-hairline);
+    }
+
+    .metric-name {
+      font-size: 0.78rem;
+      color: var(--ink-muted);
+      font-weight: 600;
+    }
+
+    .metric-val {
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--ink-primary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Right Telemetry Rail */
+    .rail {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .rail-section {
+      padding: 18px 20px;
+    }
+
+    .rail-section + .rail-section {
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .section-head h2 {
+      margin: 0;
+      font-size: 0.96rem;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .source-tag {
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: var(--surface-subtle);
+      color: var(--ink-secondary);
+      border: 1px solid var(--border-hairline);
+    }
+
+    .primary-conf-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+    }
+
+    .primary-conf-label {
+      font-size: 0.84rem;
+      color: var(--ink-secondary);
+      font-weight: 600;
+    }
+
+    .primary-conf-value {
+      font-size: 1.25rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-primary);
+    }
+
+    /* Confidence Bar Chart */
+    .bar-list {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .bar-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .bar-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 0.84rem;
+    }
+
+    .bar-name {
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .bar-name span {
+      font-weight: 400;
+      color: var(--ink-muted);
+      font-size: 0.78rem;
+      margin-left: 4px;
+    }
+
+    .bar-pct {
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--ink-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bar-track {
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: var(--surface-subtle);
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: #94a6bc;
+      transition: width 160ms ease, background-color 160ms ease;
+    }
+
+    .bar-row.is-active[data-gesture="Closed_Fist"] .bar-fill {
+      background: var(--state-locked);
+    }
+
+    .bar-row.is-active[data-gesture="Open_Palm"] .bar-fill {
+      background: var(--state-swipe);
+    }
+
+    .bar-row.is-active[data-gesture="Pointing_Up"] .bar-fill {
+      background: var(--state-pointer);
+    }
+
+    .bar-row.is-active[data-gesture="Unknown"] .bar-fill {
+      background: #b86f18;
+    }
+
+    .bar-note {
+      margin: 12px 0 0;
+      font-size: 0.78rem;
+      color: var(--ink-muted);
+    }
+
+    /* Five-Finger State (Member 1 classify() output) */
+    .finger-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .finger-chip {
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      padding: 8px 4px;
+      text-align: center;
+      background: var(--surface-subtle);
+      transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+
+    .finger-chip .fname {
+      display: block;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--ink-secondary);
+    }
+
+    .finger-chip .fstate {
+      display: block;
+      font-size: 0.74rem;
+      margin-top: 2px;
+      color: var(--ink-muted);
+    }
+
+    .finger-chip.extended {
+      background: var(--state-swipe-bg);
+      border-color: var(--state-swipe-border);
+    }
+
+    .finger-chip.extended .fname,
+    .finger-chip.extended .fstate {
+      color: var(--state-swipe);
+    }
+
+    /* JSON Inspector */
+    .json-pre {
+      margin: 0;
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      background: #132030;
+      color: #d7e4f2;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      line-height: 1.45;
+      overflow-x: auto;
+      max-height: 210px;
+    }
+
+    /* Mock Simulator Bar */
+    .mock-bar {
+      background: var(--surface-panel);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-panel);
+      padding: 14px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .mock-bar.hidden {
+      display: none;
+    }
+
+    .mock-label {
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .mock-label span {
+      display: block;
+      font-weight: 400;
+      font-size: 0.78rem;
+      color: var(--ink-muted);
+    }
+
+    .mock-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .mock-btn {
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface-panel);
+      color: var(--ink-primary);
+      cursor: pointer;
+    }
+
+    .mock-btn:hover {
+      background: var(--surface-subtle);
+    }
+
+    .mock-btn.active {
+      background: var(--ink-primary);
+      border-color: var(--ink-primary);
+      color: #ffffff;
+    }
+
+    .mock-btn:focus-visible {
+      outline: 2px solid var(--state-pointer);
+      outline-offset: 2px;
+    }
+
+    /* Responsive Breakpoints */
+    @media (max-width: 960px) {
+      .console-grid {
+        grid-template-columns: 1fr;
+      }
+      .gate-box {
+        align-items: flex-start;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .app-shell {
+        padding: 14px 14px 24px;
+      }
+      .metrics-strip {
+        grid-template-columns: 1fr;
+      }
+      .metric-cell + .metric-cell {
+        border-left: none;
+        border-top: 1px solid var(--border-hairline);
+      }
+      .finger-grid {
+        gap: 5px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .mode-banner,
+      .gate-dot,
+      .bar-fill,
+      .finger-chip {
+        transition: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <h1>智慧手勢控制簡報系統 — 即時網頁控制台</h1>
+        <p>Flask 後端狀態 API（/api/status）與 Fetch 非同步輪詢監控介面</p>
+      </div>
+      <div class="topbar-controls">
+        <div class="conn-pill" id="connPill" data-status="idle" role="status" aria-live="polite">
+          <span class="conn-dot"></span>
+          <span id="connText">連線中…</span>
+        </div>
+        <label for="pollSelect" class="sr-only" style="position:absolute;left:-9999px;">輪詢週期</label>
+        <select id="pollSelect" class="control-select" aria-label="Fetch 輪詢週期">
+          <option value="100">輪詢 100 ms</option>
+          <option value="200" selected>輪詢 200 ms</option>
+          <option value="500">輪詢 500 ms</option>
+        </select>
+        <button type="button" id="pauseBtn" class="control-btn">暫停更新</button>
+      </div>
+    </header>
+
+    <main class="console-grid">
+      <!-- Primary Stage: Status Lamp + Video Preview + Core Metrics -->
+      <section class="panel" aria-label="即時手勢狀態與影像預覽">
+        <div class="mode-banner" id="modeBanner" data-mode="LOCKED">
+          <div class="mode-identity">
+            <span class="signal-lamp" aria-hidden="true"></span>
+            <div>
+              <div class="mode-title">
+                <span id="modeTitleZh">安全待機／鎖定模式</span>
+                <span class="mode-code" id="modeCode">LOCKED</span>
+              </div>
+              <div class="mode-subtitle">
+                當前辨識手勢：<strong id="gestureText">No_Hand（無有效單手）</strong>
+              </div>
+            </div>
+          </div>
+          <div class="gate-box">
+            <span class="gate-label" id="gateLabel">SafetyGate 防誤觸確認：0 / 3 幀</span>
+            <div class="gate-dots" id="gateDots" aria-hidden="true">
+              <span class="gate-dot"></span>
+              <span class="gate-dot"></span>
+              <span class="gate-dot"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="viewport-wrap">
+          <img
+            id="videoStream"
+            class="viewport-stream"
+            alt="即時攝影機手部骨架辨識畫面"
+          />
+
+          <div id="viewportFallback" class="viewport-fallback">
+            <svg id="handSvg" class="hand-svg" viewBox="0 0 320 220" role="img" aria-label="手部關鍵點模擬示意圖">
+              <!-- Subtle coordinate grid -->
+              <g stroke="rgba(255,255,255,0.08)" stroke-width="1">
+                <line x1="80" y1="10" x2="80" y2="210" />
+                <line x1="160" y1="10" x2="160" y2="210" />
+                <line x1="240" y1="10" x2="240" y2="210" />
+                <line x1="10" y1="70" x2="310" y2="70" />
+                <line x1="10" y1="140" x2="310" y2="140" />
+              </g>
+              <g id="skeletonEdges" stroke="#53d0a7" stroke-width="3" stroke-linecap="round"></g>
+              <g id="skeletonNodes" fill="#ffffff" stroke="#101926" stroke-width="1.5"></g>
+              <text
+                id="noHandLabel"
+                x="160"
+                y="115"
+                text-anchor="middle"
+                fill="#9ab0c8"
+                font-size="14"
+                font-weight="600"
+                style="display:none;"
+              >
+                未偵測到有效單手（系統安全鎖定）
+              </text>
+            </svg>
+            <div class="fallback-caption" id="fallbackCaption">
+              目前為模擬預覽模式；接上 main.py 或 --camera 後將自動切換為即時 MJPEG 攝影機串流
+            </div>
+          </div>
+
+          <div class="viewport-hud-top">
+            <span class="hud-tag" id="feedBadge">預覽來源：初始化中</span>
+            <span class="hud-tag" id="hudGestureTag">No_Hand | LOCKED</span>
+          </div>
+        </div>
+
+        <div class="metrics-strip">
+          <div class="metric-cell">
+            <span class="metric-name">處理影格率（FPS）</span>
+            <span class="metric-val" id="fpsVal">--</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-name">單幀推論延遲</span>
+            <span class="metric-val" id="latencyVal">--</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-name">最近觸發動作</span>
+            <span class="metric-val" id="eventVal">尚無事件</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Telemetry Rail: Confidence Bars + Five Fingers + Live JSON -->
+      <aside class="panel rail" aria-label="手勢信心度與資料檢視">
+        <div class="rail-section">
+          <div class="section-head">
+            <h2>各手勢信心度分布</h2>
+            <span class="source-tag" id="scoreTypeTag">等待資料</span>
+          </div>
+
+          <div class="primary-conf-row">
+            <span class="primary-conf-label">主手勢判定信心度</span>
+            <span class="primary-conf-value" id="primaryConfVal">N/A</span>
+          </div>
+
+          <div class="bar-list" id="barList">
+            <div class="bar-row" data-gesture="Open_Palm">
+              <div class="bar-meta">
+                <span class="bar-name">Open_Palm<span>五指張開／翻頁</span></span>
+                <span class="bar-pct" data-pct="Open_Palm">N/A</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill" data-bar="Open_Palm"></div></div>
+            </div>
+
+            <div class="bar-row" data-gesture="Pointing_Up">
+              <div class="bar-meta">
+                <span class="bar-name">Pointing_Up<span>僅伸食指／雷射筆</span></span>
+                <span class="bar-pct" data-pct="Pointing_Up">N/A</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill" data-bar="Pointing_Up"></div></div>
+            </div>
+
+            <div class="bar-row" data-gesture="Closed_Fist">
+              <div class="bar-meta">
+                <span class="bar-name">Closed_Fist<span>握拳／安全鎖定</span></span>
+                <span class="bar-pct" data-pct="Closed_Fist">N/A</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill" data-bar="Closed_Fist"></div></div>
+            </div>
+
+            <div class="bar-row" data-gesture="Unknown">
+              <div class="bar-meta">
+                <span class="bar-name">Unknown<span>其他非指令手勢</span></span>
+                <span class="bar-pct" data-pct="Unknown">N/A</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill" data-bar="Unknown"></div></div>
+            </div>
+          </div>
+
+          <p class="bar-note" id="barNote">
+            當後端採用純幾何規則（未提供分類機率）時，將誠實顯示 N/A，不以 MediaPipe 手部偵測門檻充當手勢機率。
+          </p>
+        </div>
+
+        <div class="rail-section">
+          <div class="section-head">
+            <h2>五指伸直狀態（組員 1 輸出）</h2>
+            <span class="source-tag" id="fingerSummaryTag">未偵測</span>
+          </div>
+          <div class="finger-grid" id="fingerGrid">
+            <div class="finger-chip" data-finger="0"><span class="fname">拇指</span><span class="fstate">--</span></div>
+            <div class="finger-chip" data-finger="1"><span class="fname">食指</span><span class="fstate">--</span></div>
+            <div class="finger-chip" data-finger="2"><span class="fname">中指</span><span class="fstate">--</span></div>
+            <div class="finger-chip" data-finger="3"><span class="fname">無名指</span><span class="fstate">--</span></div>
+            <div class="finger-chip" data-finger="4"><span class="fname">小指</span><span class="fstate">--</span></div>
+          </div>
+        </div>
+
+        <div class="rail-section">
+          <div class="section-head">
+            <h2>GET /api/status 即時回傳</h2>
+            <button type="button" id="copyJsonBtn" class="control-btn">複製 JSON</button>
+          </div>
+          <pre class="json-pre" id="jsonPreview">{}</pre>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Mock Simulator Bar (shown only when backend starts in --mock mode) -->
+    <section class="mock-bar {{ '' if mock_enabled else 'hidden' }}" id="mockBar" aria-label="離線模擬控制器">
+      <div class="mock-label">
+        離線模擬控制列（Mock 模式）
+        <span>可手動切換手勢狀態，用於獨立驗證 API 與拍攝簡報第 7、8 頁控制台截圖</span>
+      </div>
+      <div class="mock-actions">
+        <button type="button" class="mock-btn" data-mock-gesture="Closed_Fist">Closed_Fist（鎖定）</button>
+        <button type="button" class="mock-btn" data-mock-gesture="Open_Palm">Open_Palm（翻頁）</button>
+        <button type="button" class="mock-btn" data-mock-gesture="Pointing_Up">Pointing_Up（雷射筆）</button>
+        <button type="button" class="mock-btn" data-mock-gesture="Unknown">Unknown</button>
+        <button type="button" class="mock-btn" data-mock-gesture="No_Hand">No_Hand</button>
+        <button type="button" class="mock-btn" id="autoCycleBtn">自動輪播：開</button>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (() => {
+      const MODE_META = {
+        LOCKED: {
+          zh: "安全待機／鎖定模式",
+          color: "#c63a32"
+        },
+        SWIPE: {
+          zh: "動態揮手翻頁模式",
+          color: "#127a5a"
+        },
+        POINTER: {
+          zh: "隔空虛擬雷射筆與標註模式",
+          color: "#1e56c5"
+        }
+      };
+
+      const GESTURE_ZH = {
+        Closed_Fist: "握拳安全鎖定",
+        Open_Palm: "五指張開",
+        Pointing_Up: "僅伸出食指",
+        Unknown: "非指令手勢",
+        No_Hand: "無有效單手"
+      };
+
+      const SCORE_TYPE_LABEL = {
+        calibrated: "已校準機率",
+        geometric_match: "幾何規則符合度",
+        mock: "模擬展示資料",
+        unavailable: "純幾何規則（無機率）"
+      };
+
+      // Simplified 21-point hand skeleton presets for mock/standby viewport
+      const HAND_EDGES = [
+        [0, 1], [1, 2], [2, 3], [3, 4],
+        [0, 5], [5, 6], [6, 7], [7, 8],
+        [5, 9], [9, 10], [10, 11], [11, 12],
+        [9, 13], [13, 14], [14, 15], [15, 16],
+        [13, 17], [0, 17], [17, 18], [18, 19], [19, 20]
+      ];
+
+      const HAND_POSES = {
+        Open_Palm: [
+          [160, 192], [134, 178], [114, 158], [96, 138], [82, 118],
+          [138, 126], [130, 94], [125, 68], [122, 42],
+          [158, 120], [158, 84], [158, 56], [158, 28],
+          [178, 124], [184, 90], [188, 62], [192, 38],
+          [196, 134], [208, 106], [216, 84], [224, 62]
+        ],
+        Pointing_Up: [
+          [160, 192], [138, 176], [126, 156], [136, 142], [150, 136],
+          [142, 128], [138, 92], [136, 62], [135, 30],
+          [160, 126], [164, 144], [162, 158], [156, 166],
+          [178, 130], [180, 148], [176, 162], [170, 168],
+          [194, 138], [194, 154], [188, 166], [182, 172]
+        ],
+        Closed_Fist: [
+          [160, 192], [136, 176], [124, 154], [136, 138], [156, 136],
+          [138, 130], [136, 148], [140, 162], [146, 168],
+          [158, 126], [158, 146], [158, 162], [158, 170],
+          [176, 130], [176, 148], [174, 164], [170, 170],
+          [194, 138], [192, 154], [188, 166], [182, 172]
+        ],
+        Unknown: [
+          [160, 192], [138, 176], [126, 156], [136, 142], [150, 136],
+          [140, 126], [132, 92], [126, 64], [120, 38],
+          [160, 124], [168, 90], [174, 62], [180, 36],
+          [178, 130], [180, 148], [176, 162], [170, 168],
+          [194, 138], [194, 154], [188, 166], [182, 172]
+        ]
+      };
+
+      const el = {
+        connPill: document.getElementById("connPill"),
+        connText: document.getElementById("connText"),
+        pollSelect: document.getElementById("pollSelect"),
+        pauseBtn: document.getElementById("pauseBtn"),
+        modeBanner: document.getElementById("modeBanner"),
+        modeTitleZh: document.getElementById("modeTitleZh"),
+        modeCode: document.getElementById("modeCode"),
+        gestureText: document.getElementById("gestureText"),
+        gateLabel: document.getElementById("gateLabel"),
+        gateDots: document.getElementById("gateDots"),
+        videoStream: document.getElementById("videoStream"),
+        viewportFallback: document.getElementById("viewportFallback"),
+        feedBadge: document.getElementById("feedBadge"),
+        hudGestureTag: document.getElementById("hudGestureTag"),
+        skeletonEdges: document.getElementById("skeletonEdges"),
+        skeletonNodes: document.getElementById("skeletonNodes"),
+        noHandLabel: document.getElementById("noHandLabel"),
+        fpsVal: document.getElementById("fpsVal"),
+        latencyVal: document.getElementById("latencyVal"),
+        eventVal: document.getElementById("eventVal"),
+        scoreTypeTag: document.getElementById("scoreTypeTag"),
+        primaryConfVal: document.getElementById("primaryConfVal"),
+        barNote: document.getElementById("barNote"),
+        fingerSummaryTag: document.getElementById("fingerSummaryTag"),
+        fingerGrid: document.getElementById("fingerGrid"),
+        jsonPreview: document.getElementById("jsonPreview"),
+        copyJsonBtn: document.getElementById("copyJsonBtn"),
+        mockBar: document.getElementById("mockBar"),
+        autoCycleBtn: document.getElementById("autoCycleBtn")
+      };
+
+      let pollIntervalMs = Number(el.pollSelect.value) || 200;
+      let paused = false;
+      let timerId = null;
+      let streamActive = false;
+      let latestPayload = null;
+      let mockAutoCycle = true;
+
+      function formatPercent(val) {
+        if (typeof val !== "number" || Number.isNaN(val)) {
+          return "N/A";
+        }
+        return `${(val * 100).toFixed(1)}%`;
+      }
+
+      function renderSkeleton(gesture, mode) {
+        const pose = HAND_POSES[gesture];
+        const color = (MODE_META[mode] || MODE_META.LOCKED).color;
+        el.skeletonEdges.innerHTML = "";
+        el.skeletonNodes.innerHTML = "";
+
+        if (!pose) {
+          el.noHandLabel.style.display = "block";
+          return;
+        }
+        el.noHandLabel.style.display = "none";
+        el.skeletonEdges.setAttribute("stroke", color);
+
+        const ns = "http://www.w3.org/2000/svg";
+        for (const [a, b] of HAND_EDGES) {
+          const line = document.createElementNS(ns, "line");
+          line.setAttribute("x1", pose[a][0]);
+          line.setAttribute("y1", pose[a][1]);
+          line.setAttribute("x2", pose[b][0]);
+          line.setAttribute("y2", pose[b][1]);
+          el.skeletonEdges.appendChild(line);
+        }
+        pose.forEach(([x, y], idx) => {
+          const circle = document.createElementNS(ns, "circle");
+          circle.setAttribute("cx", x);
+          circle.setAttribute("cy", y);
+          circle.setAttribute("r", idx === 8 && gesture === "Pointing_Up" ? 6 : 3.6);
+          if (idx === 8 && gesture === "Pointing_Up") {
+            circle.setAttribute("fill", "#ff4d4f");
+          }
+          el.skeletonNodes.appendChild(circle);
+        });
+      }
+
+      function renderGate(gate) {
+        const required = Math.max(1, Number(gate?.frames_required) || 3);
+        const held = Math.max(0, Math.min(required, Number(gate?.frames_held) || 0));
+        el.gateLabel.textContent = `SafetyGate 防誤觸確認：${held} / ${required} 幀`;
+
+        if (el.gateDots.children.length !== required) {
+          el.gateDots.innerHTML = "";
+          for (let i = 0; i < required; i += 1) {
+            const dot = document.createElement("span");
+            dot.className = "gate-dot";
+            el.gateDots.appendChild(dot);
+          }
+        }
+        Array.from(el.gateDots.children).forEach((dot, idx) => {
+          dot.classList.toggle("active", idx < held);
+        });
+      }
+
+      function renderBars(data) {
+        const probs = data.probabilities || {};
+        const scoreType = data.score_type || "unavailable";
+        el.scoreTypeTag.textContent = SCORE_TYPE_LABEL[scoreType] || scoreType;
+        el.primaryConfVal.textContent = formatPercent(data.confidence);
+
+        const hasAnyProb = Object.values(probs).some((v) => typeof v === "number");
+        el.barNote.textContent = hasAnyProb
+          ? scoreType === "mock"
+            ? "目前顯示模擬機率分布；串接實際辨識模組後將自動切換為真實數據。"
+            : "即時顯示後端回傳之各類別分數分布。"
+          : "組員 1 採用三維關節幾何規則辨識，不產出分類機率；此處誠實顯示 N/A，不誤用偵測門檻 0.75。";
+
+        document.querySelectorAll(".bar-row").forEach((row) => {
+          const key = row.dataset.gesture;
+          const val = probs[key];
+          const pctEl = row.querySelector(`[data-pct="${key}"]`);
+          const fillEl = row.querySelector(`[data-bar="${key}"]`);
+          row.classList.toggle("is-active", data.gesture === key);
+
+          if (typeof val === "number" && !Number.isNaN(val)) {
+            const clamped = Math.max(0, Math.min(1, val));
+            pctEl.textContent = `${(clamped * 100).toFixed(1)}%`;
+            fillEl.style.width = `${(clamped * 100).toFixed(1)}%`;
+          } else {
+            pctEl.textContent = "N/A";
+            fillEl.style.width = "0%";
+          }
+        });
+      }
+
+      function renderFingers(fingers) {
+        const chips = el.fingerGrid.querySelectorAll(".finger-chip");
+        if (!Array.isArray(fingers) || fingers.length !== 5) {
+          el.fingerSummaryTag.textContent = "未偵測單手";
+          chips.forEach((chip) => {
+            chip.classList.remove("extended");
+            chip.querySelector(".fstate").textContent = "--";
+          });
+          return;
+        }
+        const extendedCount = fingers.filter(Boolean).length;
+        el.fingerSummaryTag.textContent = `伸直 ${extendedCount} / 5 指`;
+        chips.forEach((chip, idx) => {
+          const isExt = Boolean(fingers[idx]);
+          chip.classList.toggle("extended", isExt);
+          chip.querySelector(".fstate").textContent = isExt ? "伸直" : "非伸直";
+        });
+      }
+
+      function syncVideoFeed(cameraConnected, source) {
+        if (cameraConnected) {
+          if (!streamActive) {
+            el.videoStream.src = `/video_feed?t=${Date.now()}`;
+            el.videoStream.classList.add("visible");
+            el.viewportFallback.classList.add("hidden");
+            streamActive = true;
+          }
+          el.feedBadge.textContent = "即時鏡頭串流（/video_feed）";
+        } else {
+          if (streamActive) {
+            el.videoStream.removeAttribute("src");
+            el.videoStream.classList.remove("visible");
+            el.viewportFallback.classList.remove("hidden");
+            streamActive = false;
+          }
+          el.feedBadge.textContent =
+            source === "mock" ? "模擬預覽畫面（Mock）" : "待機中（尚未連接攝影機）";
+        }
+      }
+
+      function render(data, rttMs) {
+        latestPayload = data;
+        const mode = MODE_META[data.mode] ? data.mode : "LOCKED";
+        const gesture = data.gesture || "No_Hand";
+
+        el.connPill.dataset.status = "ok";
+        el.connText.textContent = `已連線 · ${rttMs} ms`;
+
+        el.modeBanner.dataset.mode = mode;
+        el.modeTitleZh.textContent = MODE_META[mode].zh;
+        el.modeCode.textContent = mode;
+        el.gestureText.textContent = `${gesture}（${GESTURE_ZH[gesture] || "未知"}）`;
+        el.hudGestureTag.textContent = `${gesture} | ${mode}`;
+
+        renderGate(data.gate);
+        syncVideoFeed(Boolean(data.camera_connected), data.source);
+        if (!data.camera_connected) {
+          renderSkeleton(gesture, mode);
+        }
+
+        el.fpsVal.textContent =
+          typeof data.fps === "number" && data.fps > 0 ? `${data.fps.toFixed(1)} FPS` : "--";
+        el.latencyVal.textContent =
+          typeof data.latency_ms === "number" && data.latency_ms > 0
+            ? `${data.latency_ms.toFixed(1)} ms`
+            : "--";
+        el.eventVal.textContent = data.last_event || "尚無事件";
+
+        renderBars(data);
+        renderFingers(data.fingers);
+
+        // Concise JSON display aligned with Slide 8 API spec
+        const previewObj = {
+          gesture: data.gesture,
+          confidence: data.confidence,
+          mode: data.mode,
+          probabilities: data.probabilities,
+          fingers: data.fingers,
+          gate: data.gate
+        };
+        el.jsonPreview.textContent = JSON.stringify(previewObj, null, 2);
+
+        if (data.mock_enabled) {
+          el.mockBar.classList.remove("hidden");
+          mockAutoCycle = Boolean(data.mock_auto_cycle);
+          el.autoCycleBtn.textContent = `自動輪播：${mockAutoCycle ? "開" : "關"}`;
+          el.autoCycleBtn.classList.toggle("active", mockAutoCycle);
+          document.querySelectorAll("[data-mock-gesture]").forEach((btn) => {
+            btn.classList.toggle("active", btn.dataset.mockGesture === gesture);
+          });
+        }
+      }
+
+      async function pollOnce() {
+        const started = performance.now();
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 1500);
+        try {
+          const res = await fetch("/api/status", {
+            cache: "no-store",
+            signal: controller.signal
+          });
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+          const data = await res.json();
+          const rttMs = Math.max(1, Math.round(performance.now() - started));
+          render(data, rttMs);
+        } catch (err) {
+          el.connPill.dataset.status = "error";
+          el.connText.textContent = "連線中斷，重試中…";
+        } finally {
+          clearTimeout(timeoutId);
+          if (!paused) {
+            timerId = setTimeout(pollOnce, pollIntervalMs);
+          }
+        }
+      }
+
+      el.pollSelect.addEventListener("change", () => {
+        pollIntervalMs = Number(el.pollSelect.value) || 200;
+        if (!paused) {
+          clearTimeout(timerId);
+          pollOnce();
+        }
+      });
+
+      el.pauseBtn.addEventListener("click", () => {
+        paused = !paused;
+        el.pauseBtn.textContent = paused ? "恢復更新" : "暫停更新";
+        if (paused) {
+          clearTimeout(timerId);
+          el.connText.textContent = "已暫停輪詢";
+        } else {
+          pollOnce();
+        }
+      });
+
+      el.copyJsonBtn.addEventListener("click", async () => {
+        if (!latestPayload) return;
+        try {
+          await navigator.clipboard.writeText(el.jsonPreview.textContent);
+          el.copyJsonBtn.textContent = "已複製";
+          setTimeout(() => {
+            el.copyJsonBtn.textContent = "複製 JSON";
+          }, 1200);
+        } catch {
+          el.copyJsonBtn.textContent = "複製失敗";
+          setTimeout(() => {
+            el.copyJsonBtn.textContent = "複製 JSON";
+          }, 1200);
+        }
+      });
+
+      document.querySelectorAll("[data-mock-gesture]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const gesture = btn.dataset.mockGesture;
+          await fetch("/api/mock", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ gesture, auto_cycle: false })
+          });
+          clearTimeout(timerId);
+          if (!paused) pollOnce();
+        });
+      });
+
+      el.autoCycleBtn.addEventListener("click", async () => {
+        await fetch("/api/mock", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ auto_cycle: !mockAutoCycle })
+        });
+        clearTimeout(timerId);
+        if (!paused) pollOnce();
+      });
+
+      el.videoStream.addEventListener("error", () => {
+        streamActive = false;
+        el.videoStream.classList.remove("visible");
+        el.viewportFallback.classList.remove("hidden");
+      });
+
+      pollOnce();
+    })();
+  </script>
+</body>
+</html>
