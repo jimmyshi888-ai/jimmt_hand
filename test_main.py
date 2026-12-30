@@ -46,6 +46,32 @@ class PipelineTests(Base):
         self.assertEqual([e for e in events if e], ["PageDown"])
         self.backend.press.assert_called_once_with("pagedown", _pause=False)
 
+    def swipe_with_gap(self, gap_seconds=0.0):
+        """揮到一半漏認兩幀（一幀 Unknown、一幀沒有手），再繼續揮。"""
+        with patch("main.time.monotonic") as clock:
+            clock.return_value = 100.0
+            for _ in range(10):
+                self.feed(hand(0.3))
+            clock.return_value += gap_seconds
+            self.gesture = "Unknown"
+            events = [self.feed(hand(0.4)).event, self.feed().event]
+            self.gesture = "Open_Palm"
+            return events + [self.feed(hand(0.55)).event]
+
+    def test_blurred_frames_do_not_cancel_swipe(self):
+        self.assertEqual(self.swipe_with_gap(), [None, None, "PageDown"])
+
+    def test_long_gap_cancels_swipe(self):
+        self.assertEqual(self.swipe_with_gap(0.5), [None, None, None])
+
+    def test_fist_locks_immediately_during_swipe(self):
+        for _ in range(10):
+            self.feed(hand(0.3))
+        self.gesture = "Closed_Fist"
+        self.assertEqual(self.feed(hand(0.3)).mode, "LOCKED")
+        self.gesture = "Unknown"
+        self.assertEqual(self.feed(hand(0.6)).mode, "LOCKED")
+
     def test_two_hands_lock(self):
         for _ in range(5):
             self.feed(hand())

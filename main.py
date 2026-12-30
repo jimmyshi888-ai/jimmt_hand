@@ -31,6 +31,7 @@ from src.overlay import PresentationController
 
 MODE_COLORS = {"LOCKED": (60, 60, 220), "SWIPE": (90, 190, 60), "POINTER": (230, 150, 40)}
 RECONNECT_SECONDS = 10.0
+SWIPE_GRACE_SECONDS = 0.4  # 揮手模糊時，容許短暫認不出手勢
 
 
 class DryRunBackend:
@@ -93,6 +94,7 @@ class GesturePipeline:
         self.gate = SafetyGate(frames=3)
         self.controls = controller
         self.landmarks = []
+        self._swipe_until = 0.0
 
     def process(self, frame, *, tool="laser", draw=False) -> FrameResult:
         """frame 必須是已鏡像的 BGR 影像。"""
@@ -105,16 +107,30 @@ class GesturePipeline:
         # 剛好一隻手才算有效；沒有手或兩隻手都會鎖定。
         single = len(image_hands) == len(world_hands) == 1
         gesture, fingers = classify(world_hands[0].landmark if single else None)
-        mode = self.gate.update(gesture)
-        event = self.controls.update(
-            mode, image_hands[0].landmark if single else None, tool=tool, draw=draw
-        )
+
+        # 揮手中的模糊影像常變成 Unknown 或 No_Hand。短時間內保留翻頁軌跡，
+        # 否則漏認一幀就得從頭累積。握拳、比食指或第二隻手仍會立即中斷。
+        now = time.monotonic()
+        blurred = (gesture in ("Unknown", "No_Hand") and len(image_hands) <= 1
+                   and now < self._swipe_until)
+        if blurred:
+            mode = "SWIPE"
+        else:
+            mode = self.gate.update(gesture)
+            self._swipe_until = now + SWIPE_GRACE_SECONDS if mode == "SWIPE" else 0.0
+
+        event = None
+        if single or not blurred:
+            event = self.controls.update(
+                mode, image_hands[0].landmark if single else None, tool=tool, draw=draw
+            )
         latency = (time.perf_counter() - start) * 1000
         return FrameResult(gesture, mode, fingers, event, latency)
 
     def lock(self):
         """攝影機中斷或程式結束：回到鎖定並放開滑鼠鍵。"""
         self.gate.update("No_Hand")
+        self._swipe_until = 0.0
         self.controls.reset()
 
 
@@ -155,8 +171,10 @@ def create_hands():
     )
 
 
-def open_camera(index, width=1280, height=720):
+def open_camera(index, width=640, height=480):
+    # 許多筆電鏡頭在 1280x720 未壓縮時只有約 10 FPS；640x480 加 MJPG 較順暢。
     cap = cv2.VideoCapture(index, cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY)
+    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
